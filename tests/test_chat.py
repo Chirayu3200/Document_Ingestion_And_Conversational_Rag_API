@@ -30,12 +30,16 @@ SOURCE = SourceInfo(
 ANSWER = "Chunking splits documents [1]."
 
 
-def make_service() -> tuple[ChatService, RedisMemory, AsyncMock, FakeRedis]:
+def make_service(
+    booking_reply: str | None = None,
+) -> tuple[ChatService, RedisMemory, AsyncMock, FakeRedis]:
     fake = FakeRedis()
     memory = RedisMemory(fake, ttl_seconds=60, max_messages=20)  # type: ignore[arg-type]
     rag = AsyncMock()
     rag.answer.return_value = RagAnswer(ANSWER, [SOURCE])
-    return ChatService(memory, rag), memory, rag, fake
+    booking = AsyncMock()
+    booking.handle.return_value = booking_reply  # None means "not a booking message"
+    return ChatService(memory, rag, booking), memory, rag, fake
 
 
 # ---------- Service ----------
@@ -108,6 +112,27 @@ async def test_redis_outage_stops_before_answering() -> None:
         await service.handle("s1", "What is chunking?")
 
     rag.answer.assert_not_awaited()
+
+
+async def test_booking_reply_skips_rag_and_history() -> None:
+    service, memory, rag, _ = make_service(booking_reply="Certainly! May I have your full name?")
+
+    response = await service.handle("s1", "I want to book an interview")
+
+    assert response.intent == "booking"
+    assert response.response == "Certainly! May I have your full name?"
+    assert response.sources == []
+    rag.answer.assert_not_awaited()
+    assert await memory.get_history("s1") == []  # booking turns stay out of the RAG history
+
+
+async def test_non_booking_message_still_uses_rag() -> None:
+    service, _, rag, _ = make_service(booking_reply=None)
+
+    response = await service.handle("s1", "What is chunking?")
+
+    assert response.intent == "rag"
+    rag.answer.assert_awaited_once()
 
 
 # ---------- Route ----------
