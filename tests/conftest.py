@@ -12,6 +12,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedR
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.core.exceptions import EmbeddingError
 from app.db.session import check_database_connection, create_engine, create_session_factory
 from app.infrastructure.redis_memory import (
@@ -20,6 +21,7 @@ from app.infrastructure.redis_memory import (
     create_redis_client,
 )
 from app.services.embeddings import EmbeddingService, load_embedding_service
+from app.services.llm import LLMClient, create_llm_client
 
 # Unit tests must not depend on a developer's local .env file.
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:5432/test")
@@ -90,3 +92,14 @@ def real_embedding_service() -> EmbeddingService:
         return load_embedding_service("sentence-transformers/all-MiniLM-L6-v2", 384, 32)
     except EmbeddingError as exc:
         pytest.skip(f"Embedding model unavailable: {exc.message}")
+
+
+@pytest.fixture
+async def real_llm() -> AsyncIterator[LLMClient]:
+    """The real Gemini client. Skips if GEMINI_API_KEY is not configured."""
+    settings = Settings()  # reads GEMINI_API_KEY and GEMINI_MODEL from the environment or .env
+    if not settings.gemini_api_key.get_secret_value():
+        pytest.skip("GEMINI_API_KEY is not set")
+    llm = create_llm_client(settings)
+    yield llm
+    await llm.close()

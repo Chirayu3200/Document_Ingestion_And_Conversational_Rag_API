@@ -7,9 +7,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import health, ingestion
+from app.api.routes import chat, health, ingestion
 from app.core.config import get_settings
-from app.core.exceptions import EmbeddingError, VectorStoreError, register_exception_handlers
+from app.core.exceptions import (
+    EmbeddingError,
+    LLMError,
+    VectorStoreError,
+    register_exception_handlers,
+)
 from app.core.logging import configure_logging
 from app.db.session import check_database_connection, create_engine, create_session_factory
 from app.infrastructure.redis_memory import (
@@ -19,6 +24,7 @@ from app.infrastructure.redis_memory import (
 )
 from app.infrastructure.vector_store import create_vector_store
 from app.services.embeddings import load_embedding_service
+from app.services.llm import create_llm_client
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.vector_store = vector_store
     app.state.redis = redis_client
     app.state.embedding_service = None
-    app.include_router(health.router, prefix="/api")
-    app.include_router(ingestion.router, prefix="/api")
+    app.state.llm = None
 
     if await check_database_connection(engine):
         logger.info("PostgreSQL connection OK")
@@ -70,8 +75,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.error("Embedding model not loaded: %s", exc.message)
 
     try:
+        app.state.llm = create_llm_client(settings)
+        logger.info("LLM ready (%s: %s)", settings.llm_provider, app.state.llm.model_name)
+    except LLMError as exc:
+        logger.error("LLM not available: %s", exc.message)
+
+    try:
         yield
     finally:
+        if app.state.llm is not None:
+            await app.state.llm.close()
         await vector_store.close()
         await close_redis_client(redis_client)
         await engine.dispose()
@@ -91,6 +104,8 @@ def create_app() -> FastAPI:
     )
     register_exception_handlers(app)
     app.include_router(health.router, prefix="/api")
+    app.include_router(ingestion.router, prefix="/api")
+    app.include_router(chat.router, prefix="/api")
     return app
 
 

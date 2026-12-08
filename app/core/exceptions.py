@@ -30,11 +30,13 @@ class UnsupportedFileTypeError(AppError):
     error_code = "unsupported_file_type"
     default_message = "Unsupported file type. Only PDF and TXT files are accepted."
 
+
 class FileTooLargeError(AppError):
     status_code = 413
     error_code = "file_too_large"
     default_message = "The uploaded file is too large."
-    
+
+
 class EmptyDocumentError(AppError):
     status_code = 422
     error_code = "empty_document"
@@ -57,6 +59,18 @@ class EmbeddingError(AppError):
     status_code = 500
     error_code = "embedding_failed"
     default_message = "Failed to generate embeddings."
+
+
+class LLMError(AppError):
+    status_code = 502
+    error_code = "llm_error"
+    default_message = "The language model request failed."
+
+
+class LLMTimeoutError(LLMError):
+    status_code = 504
+    error_code = "llm_timeout"
+    default_message = "The language model did not respond in time."
 
 
 class VectorStoreError(AppError):

@@ -8,12 +8,22 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings, get_settings
-from app.core.exceptions import DatabaseError, EmbeddingError, RedisMemoryError, VectorStoreError
+from app.core.exceptions import (
+    DatabaseError,
+    EmbeddingError,
+    LLMError,
+    RedisMemoryError,
+    VectorStoreError,
+)
+from app.infrastructure.redis_memory import RedisMemory
 from app.infrastructure.vector_store import VectorStore
 from app.repositories.booking_repo import BookingRepository
 from app.repositories.document_repo import DocumentRepository
+from app.services.chat import ChatService
 from app.services.embeddings import EmbeddingService
 from app.services.ingestion import IngestionService
+from app.services.llm import LLMClient
+from app.services.rag import RagService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
@@ -91,3 +101,50 @@ def get_ingestion_service(
 
 
 IngestionServiceDep = Annotated[IngestionService, Depends(get_ingestion_service)]
+
+
+def get_llm(request: Request) -> LLMClient:
+    """Return the app-wide LLM client created at startup."""
+    llm: LLMClient | None = getattr(request.app.state, "llm", None)
+    if llm is None:
+        raise LLMError("The language model is not configured.")
+    return llm
+
+
+LLMDep = Annotated[LLMClient, Depends(get_llm)]
+
+
+def get_rag_service(
+    embeddings: EmbeddingServiceDep,
+    vector_store: VectorStoreDep,
+    llm: LLMDep,
+    settings: SettingsDep,
+) -> RagService:
+    return RagService(
+        embeddings,
+        vector_store,
+        llm,
+        top_k=settings.rag_top_k,
+        score_threshold=settings.rag_score_threshold,
+    )
+
+
+RagServiceDep = Annotated[RagService, Depends(get_rag_service)]
+
+
+def get_memory(redis_client: RedisDep, settings: SettingsDep) -> RedisMemory:
+    return RedisMemory(
+        redis_client,
+        ttl_seconds=settings.conversation_ttl_seconds,
+        max_messages=settings.chat_history_max_messages,
+    )
+
+
+MemoryDep = Annotated[RedisMemory, Depends(get_memory)]
+
+
+def get_chat_service(memory: MemoryDep, rag: RagServiceDep) -> ChatService:
+    return ChatService(memory, rag)
+
+
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]

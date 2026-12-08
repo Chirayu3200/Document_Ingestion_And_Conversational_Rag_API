@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://localhost:6379/0"
     conversation_ttl_seconds: int = 3600
+    chat_history_max_messages: int = 20
     service_timeout_seconds: int = 5
 
     # Embeddings
@@ -41,11 +42,11 @@ class Settings(BaseSettings):
     default_chunk_overlap: int = 100
     # Uploads
     max_upload_bytes: int = 10 * 1024 * 1024
-    
+
     # LLM
     llm_provider: str = "gemini"
     gemini_api_key: SecretStr = SecretStr("")
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     llm_timeout_seconds: float = 30.0
     llm_temperature: float = 0.2
     llm_max_output_tokens: int = 2048
@@ -53,6 +54,7 @@ class Settings(BaseSettings):
     # Retrieval
     rag_top_k: int = 5
     rag_score_threshold: float = 0.2
+
 
 @lru_cache
 def get_settings() -> Settings:
