@@ -8,9 +8,15 @@ from fastapi import FastAPI
 
 from app.api.routes import health
 from app.core.config import get_settings
-from app.core.exceptions import register_exception_handlers
+from app.core.exceptions import VectorStoreError, register_exception_handlers
 from app.core.logging import configure_logging
 from app.db.session import check_database_connection, create_engine, create_session_factory
+from app.infrastructure.redis_memory import (
+    check_redis_connection,
+    close_redis_client,
+    create_redis_client,
+)
+from app.infrastructure.vector_store import create_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -21,18 +27,36 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     logger.info("Starting %s v%s", settings.app_name, settings.app_version)
 
+    # Clients connect lazily, so creating them never fails; the checks below report problems.
     engine = create_engine(settings.database_url)
+    vector_store = create_vector_store(settings)
+    redis_client = create_redis_client(settings.redis_url, settings.service_timeout_seconds)
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
+    app.state.vector_store = vector_store
+    app.state.redis = redis_client
+
     if await check_database_connection(engine):
         logger.info("PostgreSQL connection OK")
     else:
         logger.error("PostgreSQL is unreachable; database-backed requests will return 503")
-    # Later phases: Qdrant collection + Redis (3).
+
+    try:
+        await vector_store.ensure_collection()
+        logger.info("Qdrant collection '%s' is ready", vector_store.collection_name)
+    except VectorStoreError as exc:
+        logger.error("Qdrant is not ready: %s", exc.message)
+
+    if await check_redis_connection(redis_client):
+        logger.info("Redis connection OK")
+    else:
+        logger.error("Redis is unreachable; chat requests will return 503")
 
     try:
         yield
     finally:
+        await vector_store.close()
+        await close_redis_client(redis_client)
         await engine.dispose()
         logger.info("Shutting down")
 

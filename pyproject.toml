@@ -41,4 +41,4 @@ asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-q"
-markers = ["integration: needs a running PostgreSQL (docker compose up -d postgres)"]
+markers = ["integration: needs running services (docker compose up -d)"]

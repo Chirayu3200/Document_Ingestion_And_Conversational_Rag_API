@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://localhost:6379/0"
     conversation_ttl_seconds: int = 3600
+    service_timeout_seconds: int = 5
 
     # Embeddings
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"

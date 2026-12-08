@@ -7,12 +7,27 @@ from pathlib import Path
 import pytest
 from dotenv import dotenv_values
 from httpx import ASGITransport, AsyncClient
+from qdrant_client import AsyncQdrantClient
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import check_database_connection, create_engine, create_session_factory
+from app.infrastructure.redis_memory import (
+    check_redis_connection,
+    close_redis_client,
+    create_redis_client,
+)
 
 # Unit tests must not depend on a developer's local .env file.
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:5432/test")
+
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+
+
+def _dotenv(name: str) -> str | None:
+    """Read one value from the project's .env file (None if absent)."""
+    return dotenv_values(ENV_FILE).get(name)
 
 
 @pytest.fixture
@@ -25,22 +40,42 @@ async def client() -> AsyncIterator[AsyncClient]:
         yield test_client
 
 
-def _integration_database_url() -> str | None:
-    """TEST_DATABASE_URL if set, otherwise DATABASE_URL from the project's .env."""
-    env_file = Path(__file__).resolve().parent.parent / ".env"
-    return os.environ.get("TEST_DATABASE_URL") or dotenv_values(env_file).get("DATABASE_URL")
-
-
 @pytest.fixture
 async def db_session() -> AsyncIterator[AsyncSession]:
     """Real PostgreSQL session for integration tests. Skips if the DB is unreachable."""
-    url = _integration_database_url()
+    url = os.environ.get("TEST_DATABASE_URL") or _dotenv("DATABASE_URL")
     if url is None:
         pytest.skip("No DATABASE_URL available for integration tests")
     engine = create_engine(url)
     if not await check_database_connection(engine):
         await engine.dispose()
-        pytest.skip("PostgreSQL is not reachable (run: docker compose up -d postgres)")
+        pytest.skip("PostgreSQL is not reachable (run: docker compose up -d)")
     async with create_session_factory(engine)() as session:
         yield session
     await engine.dispose()
+
+
+@pytest.fixture
+async def real_qdrant() -> AsyncIterator[AsyncQdrantClient]:
+    """Real Qdrant client for integration tests. Skips if Qdrant is unreachable."""
+    url = os.environ.get("QDRANT_URL") or _dotenv("QDRANT_URL") or "http://localhost:6333"
+    qdrant = AsyncQdrantClient(url=url, timeout=5)
+    try:
+        await qdrant.get_collections()
+    except (UnexpectedResponse, ResponseHandlingException, OSError):
+        await qdrant.close()
+        pytest.skip("Qdrant is not reachable (run: docker compose up -d)")
+    yield qdrant
+    await qdrant.close()
+
+
+@pytest.fixture
+async def real_redis() -> AsyncIterator[Redis]:
+    """Real Redis client for integration tests. Skips if Redis is unreachable."""
+    url = os.environ.get("REDIS_URL") or _dotenv("REDIS_URL") or "redis://localhost:6379/0"
+    redis_client = create_redis_client(url, 2)
+    if not await check_redis_connection(redis_client):
+        await close_redis_client(redis_client)
+        pytest.skip("Redis is not reachable (run: docker compose up -d)")
+    yield redis_client
+    await close_redis_client(redis_client)
