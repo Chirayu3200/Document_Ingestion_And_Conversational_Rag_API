@@ -78,6 +78,11 @@ class InvalidRequestError(AppError):
     error_code = "invalid_request"
     default_message = "The request is invalid."
 
+class DocumentNotFoundError(AppError):
+    status_code = 404
+    error_code = "document_not_found"
+    default_message = "The requested document was not found."
+
 
 def _error_body(code: str, message: str, details: Any = None) -> dict[str, Any]:
     """Build the single JSON error shape used by every error response."""
