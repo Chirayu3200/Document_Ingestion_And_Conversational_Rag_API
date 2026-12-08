@@ -35,12 +35,24 @@ class Settings(BaseSettings):
     # Embeddings
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dimension: int = 384
-
+    embedding_batch_size: int = 32
+    # Chunking defaults (used by the ingestion endpoint in Phase 6)
+    default_chunk_size: int = 800
+    default_chunk_overlap: int = 100
+    # Uploads
+    max_upload_bytes: int = 10 * 1024 * 1024
+    
     # LLM
-    llm_provider: str = "openai"
-    openai_api_key: SecretStr = SecretStr("")
-    openai_model: str = "gpt-4o-mini"
+    llm_provider: str = "gemini"
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = "gemini-2.5-flash"
+    llm_timeout_seconds: float = 30.0
+    llm_temperature: float = 0.2
+    llm_max_output_tokens: int = 2048
 
+    # Retrieval
+    rag_top_k: int = 5
+    rag_score_threshold: float = 0.2
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,14 +1,15 @@
 """FastAPI application entry point."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import health
+from app.api.routes import health, ingestion
 from app.core.config import get_settings
-from app.core.exceptions import VectorStoreError, register_exception_handlers
+from app.core.exceptions import EmbeddingError, VectorStoreError, register_exception_handlers
 from app.core.logging import configure_logging
 from app.db.session import check_database_connection, create_engine, create_session_factory
 from app.infrastructure.redis_memory import (
@@ -17,6 +18,7 @@ from app.infrastructure.redis_memory import (
     create_redis_client,
 )
 from app.infrastructure.vector_store import create_vector_store
+from app.services.embeddings import load_embedding_service
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.session_factory = create_session_factory(engine)
     app.state.vector_store = vector_store
     app.state.redis = redis_client
+    app.state.embedding_service = None
+    app.include_router(health.router, prefix="/api")
+    app.include_router(ingestion.router, prefix="/api")
 
     if await check_database_connection(engine):
         logger.info("PostgreSQL connection OK")
@@ -51,6 +56,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Redis connection OK")
     else:
         logger.error("Redis is unreachable; chat requests will return 503")
+
+    try:
+        # Loading is slow and blocking, so it runs in a worker thread.
+        app.state.embedding_service = await asyncio.to_thread(
+            load_embedding_service,
+            settings.embedding_model,
+            settings.embedding_dimension,
+            settings.embedding_batch_size,
+        )
+        logger.info("Embedding model ready (%s)", settings.embedding_model)
+    except EmbeddingError as exc:
+        logger.error("Embedding model not loaded: %s", exc.message)
 
     try:
         yield

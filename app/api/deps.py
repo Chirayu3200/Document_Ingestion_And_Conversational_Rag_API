@@ -8,10 +8,12 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings, get_settings
-from app.core.exceptions import DatabaseError, RedisMemoryError, VectorStoreError
+from app.core.exceptions import DatabaseError, EmbeddingError, RedisMemoryError, VectorStoreError
 from app.infrastructure.vector_store import VectorStore
 from app.repositories.booking_repo import BookingRepository
 from app.repositories.document_repo import DocumentRepository
+from app.services.embeddings import EmbeddingService
+from app.services.ingestion import IngestionService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
@@ -40,6 +42,15 @@ def get_redis(request: Request) -> Redis:
     return redis_client
 
 
+def get_embedding_service(request: Request) -> EmbeddingService:
+    """Return the app-wide embedding service created at startup."""
+    service: EmbeddingService | None = getattr(request.app.state, "embedding_service", None)
+    if service is None:
+        raise EmbeddingError("The embedding model is not loaded.")
+    return service
+
+
+EmbeddingServiceDep = Annotated[EmbeddingService, Depends(get_embedding_service)]
 EngineDep = Annotated[AsyncEngine, Depends(get_engine)]
 VectorStoreDep = Annotated[VectorStore, Depends(get_vector_store)]
 RedisDep = Annotated[Redis, Depends(get_redis)]
@@ -69,3 +80,14 @@ def get_booking_repository(session: DbSession) -> BookingRepository:
 
 DocumentRepoDep = Annotated[DocumentRepository, Depends(get_document_repository)]
 BookingRepoDep = Annotated[BookingRepository, Depends(get_booking_repository)]
+
+
+def get_ingestion_service(
+    documents: DocumentRepoDep,
+    vector_store: VectorStoreDep,
+    embeddings: EmbeddingServiceDep,
+) -> IngestionService:
+    return IngestionService(documents, vector_store, embeddings)
+
+
+IngestionServiceDep = Annotated[IngestionService, Depends(get_ingestion_service)]

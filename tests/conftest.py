@@ -12,12 +12,14 @@ from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedR
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import EmbeddingError
 from app.db.session import check_database_connection, create_engine, create_session_factory
 from app.infrastructure.redis_memory import (
     check_redis_connection,
     close_redis_client,
     create_redis_client,
 )
+from app.services.embeddings import EmbeddingService, load_embedding_service
 
 # Unit tests must not depend on a developer's local .env file.
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:5432/test")
@@ -79,3 +81,12 @@ async def real_redis() -> AsyncIterator[Redis]:
         pytest.skip("Redis is not reachable (run: docker compose up -d)")
     yield redis_client
     await close_redis_client(redis_client)
+
+
+@pytest.fixture(scope="module")
+def real_embedding_service() -> EmbeddingService:
+    """The real all-MiniLM-L6-v2 model. Skips if it cannot be loaded (e.g. offline first run)."""
+    try:
+        return load_embedding_service("sentence-transformers/all-MiniLM-L6-v2", 384, 32)
+    except EmbeddingError as exc:
+        pytest.skip(f"Embedding model unavailable: {exc.message}")

@@ -30,7 +30,11 @@ class UnsupportedFileTypeError(AppError):
     error_code = "unsupported_file_type"
     default_message = "Unsupported file type. Only PDF and TXT files are accepted."
 
-
+class FileTooLargeError(AppError):
+    status_code = 413
+    error_code = "file_too_large"
+    default_message = "The uploaded file is too large."
+    
 class EmptyDocumentError(AppError):
     status_code = 422
     error_code = "empty_document"
@@ -41,6 +45,7 @@ class PDFExtractionError(AppError):
     status_code = 422
     error_code = "pdf_extraction_failed"
     default_message = "Failed to extract text from the PDF."
+
 
 class TextDecodingError(AppError):
     status_code = 422
