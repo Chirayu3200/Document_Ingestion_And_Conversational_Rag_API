@@ -42,6 +42,11 @@ class PDFExtractionError(AppError):
     error_code = "pdf_extraction_failed"
     default_message = "Failed to extract text from the PDF."
 
+class TextDecodingError(AppError):
+    status_code = 422
+    error_code = "text_decoding_failed"
+    default_message = "The text file could not be decoded. Please upload UTF-8 or UTF-16 text."
+
 
 class EmbeddingError(AppError):
     status_code = 500
