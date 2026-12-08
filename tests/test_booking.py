@@ -12,6 +12,7 @@ from app.core.exceptions import DatabaseError, RedisMemoryError
 from app.db.models import Booking
 from app.infrastructure.redis_memory import RedisMemory
 from app.repositories.booking_repo import BookingRepository
+from app.services import booking_parser
 from app.services.booking import BookingService
 from tests.fakes import FakeRedis
 
@@ -55,6 +56,17 @@ class ClearFailsMemory(RedisMemory):
         raise RedisMemoryError("cannot clear")
 
 
+class DeterministicBookingExtractor:
+    """Keep state-machine tests independent of an external LLM."""
+
+    async def extract_details(
+        self, message: str, *, now: datetime, expected_field: str | None
+    ) -> booking_parser.ExtractedDetails:
+        return booking_parser.extract_details(
+            message, now=now, expecting_name=expected_field == "name"
+        )
+
+
 def make_booking(
     *,
     fail_db: bool = False,
@@ -64,7 +76,9 @@ def make_booking(
     fake = FakeRedis()
     memory = memory or RedisMemory(fake, ttl_seconds=60, max_messages=20)  # type: ignore[arg-type]
     repo = FakeBookingRepository(fail=fail_db)
-    service = BookingService(memory, repo, clock=clock)  # type: ignore[arg-type]
+    service = BookingService(
+        memory, repo, DeterministicBookingExtractor(), clock=clock  # type: ignore[arg-type]
+    )
     return service, memory, repo, fake
 
 
@@ -399,7 +413,12 @@ async def test_confirmed_booking_is_stored_in_postgres(
 ) -> None:
     session_id = f"p9-{uuid.uuid4().hex[:8]}"
     memory = RedisMemory(real_redis, ttl_seconds=60, max_messages=20)
-    service = BookingService(memory, BookingRepository(db_session), clock=lambda: NOW)
+    service = BookingService(
+        memory,
+        BookingRepository(db_session),
+        DeterministicBookingExtractor(),
+        clock=lambda: NOW,
+    )
     message = (
         "I want to book an interview, my name is Test Candidate, "
         f"email {session_id}@example.com on December 15, 2026 at 10:00 AM"

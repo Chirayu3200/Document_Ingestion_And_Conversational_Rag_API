@@ -20,6 +20,7 @@ from app.infrastructure.vector_store import VectorStore
 from app.repositories.booking_repo import BookingRepository
 from app.repositories.document_repo import DocumentRepository
 from app.services.booking import BookingService
+from app.services.booking_extractor import BookingExtractor
 from app.services.chat import ChatService
 from app.services.embeddings import EmbeddingService
 from app.services.ingestion import IngestionService
@@ -144,8 +145,10 @@ def get_memory(redis_client: RedisDep, settings: SettingsDep) -> RedisMemory:
 MemoryDep = Annotated[RedisMemory, Depends(get_memory)]
 
 
-def get_booking_service(memory: MemoryDep, bookings: BookingRepoDep) -> BookingService:
-    return BookingService(memory, bookings)
+def get_booking_service(
+    memory: MemoryDep, bookings: BookingRepoDep, llm: LLMDep
+) -> BookingService:
+    return BookingService(memory, bookings, BookingExtractor(llm))
 
 
 BookingServiceDep = Annotated[BookingService, Depends(get_booking_service)]

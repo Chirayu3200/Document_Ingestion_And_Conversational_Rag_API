@@ -13,6 +13,7 @@ from app.repositories.booking_repo import BookingRepository
 from app.schemas.booking import BookingDraft, BookingField, BookingStage
 from app.services import booking_parser as parser
 from app.services import booking_rules as rules
+from app.services.booking_extractor import BookingDetailsExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +29,12 @@ class BookingService:
         self,
         memory: RedisMemory,
         bookings: BookingRepository,
+        extractor: BookingDetailsExtractor,
         clock: Callable[[], datetime] = datetime.now,
     ) -> None:
         self._memory = memory
         self._bookings = bookings
+        self._extractor = extractor
         self._clock = clock
 
     async def handle(self, session_id: str, message: str) -> str | None:
@@ -55,8 +58,8 @@ class BookingService:
     ) -> str:
         now = self._clock()
         asked = draft.next_missing()
-        found = parser.extract_details(
-            message, now=now, expecting_name=(asked == "name" and not fresh)
+        found = await self._extractor.extract_details(
+            message, now=now, expected_field=asked if not fresh else None
         )
         changed = _merge(draft, found)
         errors = list(found.errors)
@@ -82,7 +85,9 @@ class BookingService:
 
     async def _confirm_stage(self, session_id: str, draft: BookingDraft, message: str) -> str:
         now = self._clock()
-        found = parser.extract_details(message, now=now, expecting_name=False)
+        found = await self._extractor.extract_details(
+            message, now=now, expected_field=None
+        )
         changed = _merge(draft, found)
         errors = list(found.errors)
         if changed:
