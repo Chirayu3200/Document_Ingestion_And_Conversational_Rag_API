@@ -185,3 +185,55 @@ async def test_passage_cannot_close_its_own_tag() -> None:
     await service.answer("What is chunking?")
 
     assert llm.calls[0][1].count("</passage>") == 1  # only the real closing tag
+
+
+async def test_first_message_is_searched_once() -> None:
+    service, embeddings, store, _ = make_service()
+
+    await service.answer("What is chunking?")
+
+    assert embeddings.queries == ["What is chunking?"]
+    assert store.search.await_count == 1
+
+
+async def test_follow_up_also_searches_with_the_previous_question() -> None:
+    service, embeddings, store, _ = make_service()
+    history = [
+        ChatMessage(role="user", content="What is chunking?"),
+        ChatMessage(role="assistant", content="It splits documents."),
+    ]
+
+    await service.answer("Why is that useful?", history)
+
+    assert embeddings.queries == [
+        "Why is that useful?",
+        "What is chunking? Why is that useful?",
+    ]
+    assert store.search.await_count == 2
+
+
+async def test_merge_keeps_best_score_and_removes_duplicates() -> None:
+    service, _, store, _ = make_service()
+    store.search.side_effect = [
+        [make_result(0, score=0.3), make_result(1, score=0.25)],
+        [make_result(0, score=0.7), make_result(2, score=0.5)],
+    ]
+    history = [ChatMessage(role="user", content="earlier question")]
+
+    answer = await service.answer("follow up", history)
+
+    assert [s.chunk_index for s in answer.sources] == [0, 2, 1]
+    assert answer.sources[0].score == 0.7
+
+
+async def test_merge_respects_top_k() -> None:
+    service, _, store, _ = make_service(top_k=2)
+    store.search.side_effect = [
+        [make_result(0, score=0.4), make_result(1, score=0.3)],
+        [make_result(2, score=0.9), make_result(3, score=0.8)],
+    ]
+    history = [ChatMessage(role="user", content="earlier question")]
+
+    answer = await service.answer("follow up", history)
+
+    assert [s.chunk_index for s in answer.sources] == [2, 3]

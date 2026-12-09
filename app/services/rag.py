@@ -47,10 +47,7 @@ class RagService:
 
     async def answer(self, question: str, history: Sequence[ChatMessage] = ()) -> RagAnswer:
         """Run the full pipeline for one question."""
-        query_vector = await self._embeddings.embed_query(question)
-        results = await self._vector_store.search(
-            query_vector, top_k=self._top_k, score_threshold=self._score_threshold
-        )
+        results = await self._retrieve(question, history)
         if not results:
             logger.info("No relevant chunks found; skipping the LLM call")
             return RagAnswer(NO_CONTEXT_REPLY, [])
@@ -59,6 +56,27 @@ class RagService:
         answer = await self._llm.generate(system_prompt=RAG_SYSTEM_PROMPT, user_prompt=user_prompt)
         logger.info("Answered using %d retrieved chunk(s)", len(results))
         return RagAnswer(answer, [_to_source(result) for result in results])
+
+    async def _retrieve(self, question: str, history: Sequence[ChatMessage]) -> list[SearchResult]:
+        """Search with the question alone and, for follow-ups, with the previous
+        question prepended. Results are merged, keeping each chunk's best score."""
+        queries = [question]
+        previous = _last_user_message(history)
+        if previous is not None:
+            queries.append(f"{previous} {question}")
+
+        merged: dict[str, SearchResult] = {}
+        for query in queries:
+            vector = await self._embeddings.embed_query(query)
+            hits = await self._vector_store.search(
+                vector, top_k=self._top_k, score_threshold=self._score_threshold
+            )
+            for hit in hits:
+                best = merged.get(hit.chunk_id)
+                if best is None or hit.score > best.score:
+                    merged[hit.chunk_id] = hit
+        ranked = sorted(merged.values(), key=lambda hit: hit.score, reverse=True)
+        return ranked[: self._top_k]
 
 
 def _to_source(result: SearchResult) -> SourceInfo:
@@ -73,3 +91,10 @@ def _to_source(result: SearchResult) -> SourceInfo:
         score=round(result.score, 4),
         snippet=snippet,
     )
+
+
+def _last_user_message(history: Sequence[ChatMessage]) -> str | None:
+    for message in reversed(history):
+        if message.role == "user":
+            return message.content
+    return None

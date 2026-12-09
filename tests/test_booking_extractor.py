@@ -68,9 +68,7 @@ async def test_booking_extractor_rejects_invalid_llm_values() -> None:
     )
     extractor = BookingExtractor(llm)  # type: ignore[arg-type]
 
-    found = await extractor.extract_details(
-        "book an interview", now=NOW, expected_field=None
-    )
+    found = await extractor.extract_details("book an interview", now=NOW, expected_field=None)
 
     assert found.name is None
     assert found.email is None
@@ -83,6 +81,4 @@ async def test_booking_extractor_surfaces_malformed_llm_output() -> None:
     extractor = BookingExtractor(FakeLLM("not json"))  # type: ignore[arg-type]
 
     with pytest.raises(LLMError, match="could not be interpreted"):
-        await extractor.extract_details(
-            "book an interview", now=NOW, expected_field=None
-        )
+        await extractor.extract_details("book an interview", now=NOW, expected_field=None)

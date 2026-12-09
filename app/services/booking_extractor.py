@@ -71,9 +71,7 @@ def _validate_extraction(extracted: _BookingExtraction, *, today: date) -> Extra
     interview_date = _validate_value(
         errors, extracted.interview_date, lambda value: _parse_date(value, today)
     )
-    interview_time = _validate_value(
-        errors, extracted.interview_time, _parse_time
-    )
+    interview_time = _validate_value(errors, extracted.interview_time, _parse_time)
     return ExtractedDetails(
         name=name,
         email=email,

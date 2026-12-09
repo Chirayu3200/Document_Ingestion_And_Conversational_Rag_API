@@ -85,9 +85,7 @@ class BookingService:
 
     async def _confirm_stage(self, session_id: str, draft: BookingDraft, message: str) -> str:
         now = self._clock()
-        found = await self._extractor.extract_details(
-            message, now=now, expected_field=None
-        )
+        found = await self._extractor.extract_details(message, now=now, expected_field=None)
         changed = _merge(draft, found)
         errors = list(found.errors)
         if changed:

@@ -77,7 +77,10 @@ def make_booking(
     memory = memory or RedisMemory(fake, ttl_seconds=60, max_messages=20)  # type: ignore[arg-type]
     repo = FakeBookingRepository(fail=fail_db)
     service = BookingService(
-        memory, repo, DeterministicBookingExtractor(), clock=clock  # type: ignore[arg-type]
+        memory,
+        repo,
+        DeterministicBookingExtractor(),
+        clock=clock,  # type: ignore[arg-type]
     )
     return service, memory, repo, fake
 

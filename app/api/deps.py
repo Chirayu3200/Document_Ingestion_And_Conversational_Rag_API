@@ -145,9 +145,7 @@ def get_memory(redis_client: RedisDep, settings: SettingsDep) -> RedisMemory:
 MemoryDep = Annotated[RedisMemory, Depends(get_memory)]
 
 
-def get_booking_service(
-    memory: MemoryDep, bookings: BookingRepoDep, llm: LLMDep
-) -> BookingService:
+def get_booking_service(memory: MemoryDep, bookings: BookingRepoDep, llm: LLMDep) -> BookingService:
     return BookingService(memory, bookings, BookingExtractor(llm))
 
 
